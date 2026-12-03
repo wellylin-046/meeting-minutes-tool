@@ -1,0 +1,20 @@
+[Unit]
+Description=Meeting Minutes Tool
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=pi
+Group=pi
+SupplementaryGroups=audio
+WorkingDirectory=/home/pi/meeting-minutes-tool
+EnvironmentFile=-/etc/meeting-minutes.env
+ExecStart=/home/pi/meeting-minutes-tool/.venv/bin/python main.py
+# SIGINT 讓程式安全結束錄音（合併分段、寫入資料庫）
+KillSignal=SIGINT
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

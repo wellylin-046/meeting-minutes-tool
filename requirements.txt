@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn>=0.29
+httpx>=0.27          # 測試用（fastapi TestClient）
+faster-whisper>=1.0  # 語音轉文字（第一次執行會下載模型到 ~/.cache/huggingface）
+opencc>=1.1          # 逐字稿簡體 → 繁體
+reportlab>=4.0       # 會議紀要 PDF 匯出
+cryptography>=42     # 自動產生自簽 HTTPS 憑證
+
+# 選用：
+# sounddevice        # MMT_AUDIO_BACKEND=sounddevice 時（Windows / macOS 開發）

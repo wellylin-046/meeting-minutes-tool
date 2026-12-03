@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Meeting Minutes Kiosk
+Comment=登入桌面後以全螢幕開啟會議記錄器網頁
+Exec=/home/pi/meeting-minutes-tool/deploy/kiosk.sh
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=3
+NoDisplay=false
+Terminal=false

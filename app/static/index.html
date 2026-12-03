@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>會議記錄器</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6a66; --line: #e4e2dc;
+    --rec: #d1342f; --pause: #c98a12; --ok: #2f7d4f; --accent: #1f4e8c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #20201e; --text: #ecebe6; --muted: #9a998f; --line: #34332f;
+            --rec: #ff5a52; --pause: #f0b43c; --ok: #5cc287; --accent: #7aa7e6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  h2 { font-size: 16px; margin: 32px 0 8px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .state { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+  .recording .dot { background: var(--rec); animation: blink 1s infinite; }
+  .paused .dot { background: var(--pause); }
+  @keyframes blink { 50% { opacity: .25; } }
+  .clock { font: 600 44px/1.1 ui-monospace, "SF Mono", Menlo, monospace; margin: 12px 0 4px;
+           font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 14px; min-height: 21px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  input { flex: 1 1 220px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+          background: var(--bg); color: var(--text); font: inherit; }
+  button { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
+           color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--rec); border-color: var(--rec); color: #fff; }
+  button.small { padding: 4px 10px; font-size: 13px; font-weight: 500; }
+  .error { color: var(--rec); font-size: 14px; margin-top: 10px; min-height: 21px; }
+  .warning { color: var(--pause); font-size: 14px; margin-top: 6px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li.meeting { border-bottom: 1px solid var(--line); padding: 12px 0; }
+  li.meeting:last-child { border-bottom: 0; }
+  .m-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .m-title { font-weight: 600; }
+  .m-meta { color: var(--muted); font-size: 13px; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.done { color: var(--ok); border-color: var(--ok); }
+  .tag.failed { color: var(--rec); border-color: var(--rec); }
+  .tag.running, .tag.processing { color: var(--accent); border-color: var(--accent); }
+  details { margin-top: 8px; font-size: 13px; }
+  audio { width: 100%; margin-top: 8px; }
+  .events { color: var(--muted); margin: 6px 0 0; }
+  .empty { color: var(--muted); }
+  /* 聲波圖 */
+  .wave { margin-top: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+          overflow: hidden; }
+  .wave-head { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+               padding: 8px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .wave-head b { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
+  #wave-canvas { display: block; width: 100%; height: 140px; }
+  .meter { height: 6px; background: var(--line); }
+  .meter > div { height: 100%; width: 0; background: var(--ok); transition: width .08s linear; }
+  .meter.hot > div { background: var(--pause); }
+  .meter.clip > div { background: var(--rec); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .stat .v { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  select { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+           background: var(--bg); color: var(--text); font: inherit; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .mic-row { align-items: center; margin-top: 10px; }
+  .mic-row label { font-size: 14px; color: var(--muted); }
+  .mic-row select { flex: 1 1 240px; min-width: 0; }
+  .mic-test { font-size: 14px; flex-basis: 100%; }
+  .mic-test:empty { display: none; }
+  .mic-test.ok { color: var(--ok); } .mic-test.bad { color: var(--rec); } .mic-test.hot { color: var(--pause); }
+  .hint:empty { display: none; }
+  /* 逐字稿 */
+  .transcript { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; max-height: 360px;
+                overflow-y: auto; background: var(--bg); }
+  .tr-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+             margin-top: 12px; font-weight: 600; font-size: 14px; }
+  .tr-head a { font-weight: 500; font-size: 13px; color: var(--accent); margin-left: 10px; }
+  .seg { display: flex; gap: 10px; padding: 6px 10px; cursor: pointer; font-size: 15px; line-height: 1.6;
+         border-left: 3px solid transparent; }
+  .seg:hover { background: var(--panel); }
+  .seg.now { border-left-color: var(--accent); background: var(--panel); }
+  .seg time { flex: none; color: var(--accent); font: 13px/1.9 ui-monospace, Menlo, monospace;
+              font-variant-numeric: tabular-nums; }
+  .tr-search { width: 100%; margin-top: 8px; padding: 6px 10px; font-size: 14px; }
+  mark { background: color-mix(in srgb, var(--pause) 40%, transparent); color: inherit; border-radius: 2px; }
+  .meeting-tools { display: flex; gap: 8px; margin-bottom: 10px; }
+  .meeting-tools input { flex: 1; }
+  .summary-box { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 10px 0; }
+  .summary-box h3 { font-size: 14px; margin: 0 0 6px; }
+  .summary-box table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .summary-box th, .summary-box td { border: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
+  .minutes-editor label { display: block; margin-top: 10px; font-weight: 600; }
+  .minutes-editor textarea { display: block; width: 100%; min-height: 90px; margin-top: 4px; padding: 8px 10px;
+                             border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+  .action-edit-row { display: grid; grid-template-columns: 1fr 2fr 1fr auto; gap: 6px; margin: 6px 0; }
+  .action-edit-row input { min-width: 0; }
+  @media (max-width: 600px) { .action-edit-row { grid-template-columns: 1fr 1fr; } }
+  .export-links { display: flex; gap: 10px; margin: 8px 0; }
+  .export-links a { color: var(--accent); }
+  #chat-log { max-height: 360px; overflow: auto; margin: 10px 0; }
+  .chat-message { border-top: 1px solid var(--line); padding: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-message .role { color: var(--muted); font-size: 12px; font-weight: 600; }
+  .chat-source { display: block; margin: 5px 0; color: var(--accent); text-align: left; }
+  /* kiosk（裝置上的全螢幕）：字放大、版面撐滿 */
+  body.kiosk main { max-width: 1100px; }
+  body.kiosk .clock { font-size: 64px; }
+  body.kiosk #wave-canvas { height: 200px; }
+  body.kiosk button { padding: 14px 24px; font-size: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>會議記錄器</h1>
+
+  <section class="panel" id="panel">
+    <div class="state"><span class="dot"></span><span id="state-text">連線中…</span></div>
+    <div class="clock" id="clock">00:00:00</div>
+    <div class="sub" id="sub"></div>
+    <div class="wave">
+      <div class="wave-head"><span id="wave-label">目前聲音</span>
+        <span>峰值 <b id="peak-db">—</b>　平均 <b id="rms-db">—</b> dBFS</span></div>
+      <canvas id="wave-canvas"></canvas>
+      <div class="meter" id="meter"><div></div></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">麥克風</div><div class="v" id="st-mic">—</div></div>
+      <div class="stat"><div class="k">會後處理</div><div class="v" id="st-proc">閒置</div></div>
+      <div class="stat"><div class="k">假資料（MMT_DUMMY）</div><div class="v" id="st-dummy">無</div></div>
+      <div class="stat"><div class="k">控制網址</div><div class="v" id="st-addr">—</div></div>
+    </div>
+    <div class="row">
+      <input id="title" placeholder="會議名稱（可留空）" maxlength="80">
+      <select id="source" title="錄音來源">
+        <option value="device">裝置麥克風</option>
+        <option value="browser">這個網頁的麥克風</option>
+      </select>
+      <button class="primary" id="btn-start">開始</button>
+      <button id="btn-pause">暫停</button>
+      <button id="btn-resume">繼續</button>
+      <button id="btn-stop">停止</button>
+    </div>
+    <div class="row mic-row">
+      <label for="mic">麥克風</label>
+      <select id="mic"><option>載入中…</option></select>
+      <button class="small" id="btn-mic-refresh" title="插上新的麥克風後按這裡">重新整理</button>
+      <button class="small" id="btn-mic-test" title="錄 2 秒，確認有沒有收到聲音">試音</button>
+      <div class="mic-test" id="mic-test"></div>
+    </div>
+    <div class="error" id="error"></div>
+    <div class="hint" id="src-hint"></div>
+  </section>
+
+  <h2>會議紀錄</h2>
+  <section class="panel">
+    <div class="meeting-tools"><input id="meeting-search" type="search" placeholder="搜尋會議標題或逐字稿…"></div>
+    <ul id="meetings"><li class="empty">載入中…</li></ul>
+  </section>
+  <h2>AI 會議問答</h2>
+  <section class="panel">
+    <div id="chat-log" aria-live="polite"><div class="empty">依據已索引的會議內容回答，並附上可跳轉的來源。</div></div>
+    <form class="row" id="chat-form">
+      <input id="chat-question" maxlength="2000" placeholder="例如：誰負責測試麥克風？" required>
+      <select id="chat-mode" aria-label="搜尋模式"><option value="hybrid">混合搜尋</option><option value="local">局部搜尋</option><option value="global">全域搜尋</option></select>
+      <button class="primary" id="chat-send">提問</button>
+    </form>
+    <div class="hint" id="chat-error"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const STATE_TEXT = { idle: "待機", recording: "錄音中", paused: "已暫停" };
+const STATUS_TEXT = { recording: "錄音中", paused: "已暫停", processing: "處理中", done: "完成", failed: "失敗" };
+const STEP_TEXT = { transcribe: "逐字稿", summarize: "紀要", index: "知識圖譜" };
+const STEP_STATUS = { pending: "等待", running: "進行中", done: "完成", skipped: "略過", failed: "失敗" };
+let lastState = null;
+if (new URLSearchParams(location.search).has("kiosk")) document.body.classList.add("kiosk");
+const openDetails = new Set();
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (sec) => { const s = Math.floor(sec || 0);
+  return [s / 3600, (s % 3600) / 60, s % 60].map((n) => String(Math.floor(n)).padStart(2, "0")).join(":"); };
+
+async function api(method, path, body) {
+  const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {},
+                                  body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `錯誤 ${res.status}`);
+  return data;
+}
+
+async function act(path, body) {
+  $("error").textContent = "";
+  document.querySelectorAll("#panel button").forEach((b) => (b.disabled = true));
+  // 網頁錄音按停止：先等最後 0.25 秒的聲音送出去
+  if (path.endsWith("/stop") && webrec.active()) await new Promise((r) => setTimeout(r, 350));
+  try { await api("POST", path, body); if (path.endsWith("start")) $("title").value = ""; }
+  catch (e) { $("error").textContent = e.message; }
+  await refreshStatus(); refreshMeetings();
+}
+
+$("btn-start").onclick = async () => {
+  if ($("source").value !== "browser") return act("/api/record/start", { title: $("title").value, source: "device" });
+  $("error").textContent = "";
+  try { await webrec.start($("title").value); $("title").value = ""; }
+  catch (e) { $("error").textContent = e.message; }
+  await refreshStatus(); refreshMeetings();
+};
+$("source").onchange = () => {
+  try { localStorage.setItem("mmt-source", $("source").value); } catch {}
+  updateSourceHint(); mics.load();
+};
+
+// ---------- 麥克風選擇與試音 ----------
+// 裝置麥克風：清單來自伺服器（arecord -l / PipeWire），切換後存在伺服器上，重開機也記得
+// 網頁麥克風：清單來自瀏覽器，選擇記在這個瀏覽器
+const mics = (() => {
+  const KEY = "mmt-browser-mic";
+  const get = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
+  const isBrowser = () => $("source").value === "browser";
+  let busy = false;
+
+  function fill(devices, current) {
+    $("mic").innerHTML = devices.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("");
+    $("mic").value = devices.some((d) => d.id === current) ? current : "";
+  }
+
+  async function load() {
+    $("mic-test").textContent = "";
+    try {
+      if (!isBrowser()) {
+        const d = await api("GET", "/api/audio/devices");
+        fill(d.devices, d.current);
+        if (d.warning) { $("mic-test").className = "mic-test bad"; $("mic-test").textContent = "✗ " + d.warning; }
+      } else if (!webrec.supported()) {
+        fill([{ id: "", name: "這個瀏覽器無法使用麥克風（需要 HTTPS）" }], "");
+      } else {
+        const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+        const named = list.some((d) => d.label);   // 還沒允許麥克風權限前，瀏覽器不給名稱
+        const devices = [{ id: "", name: "瀏覽器預設" }, ...list
+          .filter((d) => d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications")
+          .map((d, i) => ({ id: d.deviceId, name: d.label || `麥克風 ${i + 1}` }))];
+        fill(devices, get());
+        if (!named && list.length) $("mic-test").textContent = "按「試音」允許使用麥克風後，才會顯示麥克風名稱";
+      }
+    } catch (e) { $("error").textContent = `無法取得麥克風清單：${e.message}`; }
+  }
+
+  $("mic").onchange = async () => {
+    $("error").textContent = ""; $("mic-test").textContent = "";
+    if (isBrowser()) { try { localStorage.setItem(KEY, $("mic").value); } catch {} return; }
+    try { const d = await api("POST", "/api/audio/device", { device: $("mic").value }); fill(d.devices, d.current); }
+    catch (e) { $("error").textContent = e.message; load(); }
+    refreshStatus();
+  };
+
+  function verdict(peak, rms) {
+    const el = $("mic-test");
+    const level = `峰值 ${peak.toFixed(1)} dBFS、平均 ${rms.toFixed(1)} dBFS`;
+    if (peak < -40) { el.className = "mic-test bad"; el.textContent = `✗ 幾乎沒有聲音（${level}）：確認麥克風沒有靜音、選對裝置，試音時要說話`; }
+    else if (peak > -1) { el.className = "mic-test hot"; el.textContent = `⚠ 有聲音但太大聲、可能爆音（${level}）：調低系統的麥克風音量`; }
+    else { el.className = "mic-test ok"; el.textContent = `✓ 收得到聲音（${level}）`; }
+  }
+
+  async function test() {
+    if (busy) return; busy = true;
+    $("error").textContent = "";
+    $("btn-mic-test").disabled = true;
+    $("mic-test").className = "mic-test"; $("mic-test").textContent = "試音中，請說話（2 秒）…";
+    try {
+      if (!isBrowser()) { const r = await api("POST", "/api/audio/test?seconds=2"); verdict(r.peak_db, r.rms_db); }
+      else {
+        const stream = await webrec.openMic(get());
+        const ctx = new AudioContext(), an = ctx.createAnalyser();
+        an.fftSize = 2048; ctx.createMediaStreamSource(stream).connect(an);
+        const buf = new Float32Array(an.fftSize); let peak = 0, sum = 0, n = 0;
+        const end = performance.now() + 2000;
+        while (performance.now() < end) {
+          await new Promise((r) => setTimeout(r, 40));
+          an.getFloatTimeDomainData(buf);
+          for (const v of buf) { peak = Math.max(peak, Math.abs(v)); sum += v * v; n++; }
+        }
+        stream.getTracks().forEach((t) => t.stop()); ctx.close();
+        const db = (v) => (v > 0 ? 20 * Math.log10(v) : -120);
+        verdict(db(peak), db(Math.sqrt(sum / Math.max(1, n))));
+        const shown = $("mic-test").textContent; await load(); $("mic-test").textContent = shown;  // 允許權限後才有名稱
+      }
+    } catch (e) { $("mic-test").className = "mic-test bad"; $("mic-test").textContent = e.message; }
+    $("btn-mic-test").disabled = false; busy = false;
+  }
+
+  $("btn-mic-refresh").onclick = load;
+  $("btn-mic-test").onclick = test;
+  navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (isBrowser()) load(); });
+  return { load, selected: () => (isBrowser() ? get() : null) };
+})();
+let httpsAddress = null;   // /api/status 的 https_address：有開 HTTPS 時，非 HTTPS 的網頁引導過去
+function updateSourceHint() {
+  const el = $("src-hint");
+  if ($("source").value !== "browser") el.textContent = "";
+  else if (webrec.supported()) el.textContent = "用這台手機／電腦的麥克風錄音。錄音時請保持這個分頁開著；關掉或斷線超過 15 秒會自動暫停。";
+  else if (httpsAddress) {
+    const url = httpsAddress.replace(/^(https:\/\/)[^:/]+/, `$1${location.hostname}`);   // 用跟現在一樣的主機名稱
+    el.innerHTML = `⚠ 這個瀏覽器只能在 HTTPS 網頁使用麥克風，請改開 <a href="${esc(url)}">${esc(url)}</a>`
+      + "（自簽憑證：瀏覽器警告時選「進階」→「繼續前往」）";
+  } else el.textContent = "⚠ 這個瀏覽器無法使用麥克風：網頁錄音需要 HTTPS 或 localhost（見 README「網頁錄音」）";
+}
+$("btn-pause").onclick = () => act("/api/record/pause");
+$("btn-resume").onclick = () => act("/api/record/resume");
+$("btn-stop").onclick = () => { if (confirm("確定要結束這場會議的錄音？")) act("/api/record/stop"); };
+
+async function refreshStatus() {
+  try {
+    const s = await api("GET", "/api/status");
+    $("panel").className = "panel " + s.state;
+    $("state-text").textContent = STATE_TEXT[s.state];
+    $("clock").textContent = fmt(s.elapsed_sec);
+    $("st-mic").textContent = `${s.audio_backend} / ${s.audio_device}`;
+    $("st-addr").textContent = [s.address, s.https_address].filter((a, i, l) => a && l.indexOf(a) === i).join("　");
+    if (s.https_address !== httpsAddress) { httpsAddress = s.https_address; updateSourceHint(); }
+    $("st-dummy").textContent = (s.dummy_steps || []).map((k) => STEP_TEXT[k] || k).join("、") || "無";
+    $("st-proc").textContent = s.processing
+      ? `${s.processing.meeting_id}：${STEP_TEXT[s.processing.step] || "準備"}` : "閒置";
+    wave.setState(s.state);
+    let sub = s.meeting ? `${s.meeting.title}${s.source === "browser"
+      ? (webrec.active() ? "（用這個網頁的麥克風錄音）" : "（用其他網頁的麥克風錄音）") : ""}` : `控制網址：${s.address}　｜　麥克風：${s.audio_backend} / ${s.audio_device}`;
+    if (s.audio_backend === "dummy" && s.source !== "browser") sub = "⚠ 測試模式（dummy）：不會錄到麥克風　｜　" + sub;
+    if (s.recording_error) sub = `⚠ ${s.recording_error}　｜　請停止錄音以保存已錄到的片段　｜　` + sub;
+    if (s.processing) sub += `　｜　處理中：${s.processing.meeting_id}（${STEP_TEXT[s.processing.step] || "準備"}）`;
+    $("sub").textContent = sub;
+    $("btn-start").disabled = s.state !== "idle";
+    $("title").disabled = s.state !== "idle";
+    $("source").disabled = s.state !== "idle";
+    for (const id of ["mic", "btn-mic-refresh", "btn-mic-test"]) $(id).disabled = s.state !== "idle";
+    if (s.state !== "idle" && s.source) $("source").value = s.source;
+    webrec.sync(s);
+    $("btn-pause").disabled = s.state !== "recording";
+    $("btn-resume").disabled = s.state !== "paused";
+    $("btn-stop").disabled = s.state === "idle";
+    if (lastState !== null && lastState !== s.state) refreshMeetings();
+    lastState = s.state;
+  } catch { $("state-text").textContent = "無法連線到裝置"; }
+}
+
+let lastList = null;
+async function refreshMeetings(force = false) {
+  let list;
+  const q = $("meeting-search").value.trim();
+  try { list = await api("GET", `/api/meetings?q=${encodeURIComponent(q)}`); } catch { return; }
+  // 內容沒變就不重繪（免得逐字稿的捲動位置、搜尋文字被清掉）
+  const sig = JSON.stringify(list);
+  if (!force && sig === lastList) return;
+  lastList = sig;
+  const ul = $("meetings");
+  if (!list.length) { ul.innerHTML = `<li class="empty">${q ? "沒有符合搜尋條件的會議" : "還沒有會議紀錄"}</li>`; return; }
+  ul.innerHTML = list.map((m) => {
+    const steps = Object.entries(m.steps || {}).map(([k, v]) =>
+      `<span class="tag ${esc(v)}">${STEP_TEXT[k] || esc(k)}：${STEP_STATUS[v] || esc(v)}</span>`).join("");
+    const finished = !["recording", "paused"].includes(m.status);
+    return `<li class="meeting" data-id="${esc(m.id)}">
+      <div class="m-head">
+        <div><div class="m-title">${esc(m.title)}</div>
+          <div class="m-meta">${esc(m.created_at.replace("T", " ").slice(0, 16))}　${m.duration_sec ? fmt(m.duration_sec) : ""}</div></div>
+        <div class="row" style="margin:0">
+          ${finished ? `<button class="small" data-act="rename">改標題</button>
+                        <button class="small" data-act="process">重新處理</button>
+                        <button class="small" data-act="delete">刪除</button>` : ""}
+        </div>
+      </div>
+      <div class="tags"><span class="tag ${esc(m.status)}">${STATUS_TEXT[m.status] || esc(m.status)}</span>${steps}</div>
+      ${m.error ? `<div class="error">${esc(m.error)}</div>` : ""}
+      ${m.warning ? `<div class="warning">⚠ ${esc(m.warning)}</div>` : ""}
+      ${finished ? `<details data-id="${esc(m.id)}" ${openDetails.has(m.id) ? "open" : ""}>
+        <summary>錄音與紀錄</summary><div class="detail-body"></div></details>` : ""}
+    </li>`;
+  }).join("");
+  ul.querySelectorAll("details[open]").forEach(loadDetail);
+}
+
+async function loadDetail(det) {
+  const id = det.dataset.id;
+  const m = await api("GET", `/api/meetings/${encodeURIComponent(id)}`).catch(() => null);
+  if (!m) return;
+  const audio = m.audio_path ? `<audio controls preload="none" src="/api/meetings/${encodeURIComponent(id)}/audio"></audio>` : "";
+  const events = m.events.map((e) => `<div>${esc(e.ts.slice(11, 19))}　${esc(e.type)}　${esc(e.detail)}</div>`).join("");
+  const body = det.querySelector(".detail-body");
+  body.innerHTML = `<div class="export-links"><a href="/api/meetings/${encodeURIComponent(id)}/export.md">匯出 Markdown</a><a href="/api/meetings/${encodeURIComponent(id)}/export.pdf">匯出 PDF</a></div>`
+    + minutesHtml(m.minutes, !["recording", "paused", "processing"].includes(m.status))
+    + audio + transcriptHtml(m) + `<div class="events">${events}</div>`;
+  bindMinutesEditor(body, id, det);
+  bindTranscript(body);
+}
+
+function minutesHtml(minutes, editable) {
+  if (!minutes) return '<div class="empty">尚無會議紀要。</div>';
+  const decisions = minutes.decisions || [], actions = minutes.action_items || [];
+  return `<section class="summary-box" data-minutes-box><div class="row" style="justify-content:space-between;align-items:center;margin:0"><h3>會議紀要</h3>
+    ${editable ? '<button class="small" type="button" data-edit-minutes>編輯紀要</button>' : ""}</div>
+    <div data-minutes-view><h3>摘要</h3><div>${esc(minutes.summary || "（無摘要）")}</div>
+    ${decisions.length ? `<h3 style="margin-top:12px">決議</h3><ul>${decisions.map(x => `<li>• ${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${actions.length ? `<h3 style="margin-top:12px">待辦</h3><div style="overflow-x:auto"><table><thead><tr><th>負責人</th><th>任務</th><th>到期日</th></tr></thead><tbody>${actions.map(x => `<tr><td>${esc(x.owner)}</td><td>${esc(x.task)}</td><td>${esc(x.due)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>
+    ${editable ? `<form class="minutes-editor" data-minutes-editor hidden>
+      <label>摘要<textarea name="summary" maxlength="20000">${esc(minutes.summary || "")}</textarea></label>
+      <label>決議（每行一項）<textarea name="decisions">${esc(decisions.join("\n"))}</textarea></label>
+      <label>待辦</label><div data-action-rows>${actionRowsHtml(actions)}</div>
+      <button class="small" type="button" data-add-action>新增待辦</button>
+      <div class="error" data-minutes-error></div>
+      <div class="row"><button class="primary" type="submit">儲存修訂</button><button type="button" data-cancel-minutes>取消</button></div>
+    </form>` : ""}
+  </section>`;
+}
+
+function actionRowsHtml(actions) {
+  const rows = actions.length ? actions : [{ owner: "", task: "", due: "" }];
+  return rows.map((item) => `<div class="action-edit-row" data-action-row>
+    <input aria-label="待辦負責人" placeholder="負責人" data-field="owner" value="${esc(item.owner)}">
+    <input aria-label="待辦任務" placeholder="任務" data-field="task" value="${esc(item.task)}">
+    <input aria-label="待辦到期日" placeholder="到期日" data-field="due" value="${esc(item.due)}">
+    <button class="small" type="button" data-remove-action aria-label="刪除此待辦">刪除</button>
+  </div>`).join("");
+}
+
+function bindMinutesEditor(body, meetingId, det) {
+  const box = body.querySelector("[data-minutes-box]");
+  if (!box) return;
+  const view = box.querySelector("[data-minutes-view]"), editor = box.querySelector("[data-minutes-editor]");
+  box.querySelector("[data-edit-minutes]")?.addEventListener("click", () => {
+    view.hidden = true;
+    editor.hidden = false;
+  });
+  box.querySelector("[data-cancel-minutes]")?.addEventListener("click", () => {
+    editor.hidden = true;
+    view.hidden = false;
+  });
+  box.querySelector("[data-add-action]")?.addEventListener("click", () => {
+    box.querySelector("[data-action-rows]").insertAdjacentHTML("beforeend", actionRowsHtml([{ owner: "", task: "", due: "" }]));
+  });
+  box.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-remove-action]");
+    if (remove) remove.closest("[data-action-row]").remove();
+  });
+  editor?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const error = editor.querySelector("[data-minutes-error]");
+    error.textContent = "";
+    const form = new FormData(editor);
+    const actionItems = [...editor.querySelectorAll("[data-action-row]")].map((row) => ({
+      owner: row.querySelector('[data-field="owner"]').value.trim(),
+      task: row.querySelector('[data-field="task"]').value.trim(),
+      due: row.querySelector('[data-field="due"]').value.trim() || null,
+    })).filter((item) => item.task);
+    try {
+      await api("PATCH", `/api/meetings/${encodeURIComponent(meetingId)}/minutes`, {
+        summary: form.get("summary").trim(),
+        decisions: form.get("decisions").split("\n").map((item) => item.trim()).filter(Boolean),
+        action_items: actionItems,
+      });
+      await loadDetail(det);
+    } catch (err) { error.textContent = err.message; }
+  });
+}
+
+// ---------- 逐字稿：點一段跳到錄音的那個時間，播放時標示目前這段 ----------
+function transcriptHtml(m) {
+  const segs = m.transcript || [];
+  const step = (m.steps || {}).transcribe;
+  if (!segs.length) {
+    const why = { running: "逐字稿產生中…", pending: "等待產生逐字稿…", skipped: "逐字稿已略過（轉文字模組尚未啟用）",
+                  failed: "逐字稿產生失敗，可按「重新處理」再試" }[step] || (m.transcript ? "沒有辨識到說話內容" : "");
+    return why ? `<div class="tr-head">逐字稿</div><div class="empty" style="font-size:14px">${why}</div>` : "";
+  }
+  const id = encodeURIComponent(m.id);
+  return `<div class="tr-head"><span>逐字稿（${segs.length} 段）</span>
+      <span><a href="/api/meetings/${id}/transcript.txt">下載 TXT</a><a href="/api/meetings/${id}/transcript.srt">下載 SRT 字幕</a></span></div>
+    <input class="tr-search" type="search" placeholder="搜尋逐字稿…">
+    <div class="transcript">${segs.map((x) =>
+      `<div class="seg" data-start="${x.start}" data-end="${x.end}"><time>${fmt(x.start)}</time><span>${esc(x.text)}</span></div>`).join("")}</div>`;
+}
+
+function bindTranscript(body) {
+  const box = body.querySelector(".transcript"), player = body.querySelector("audio");
+  if (!box) return;
+  const segs = [...box.querySelectorAll(".seg")];
+  box.addEventListener("click", (e) => {
+    const seg = e.target.closest(".seg"); if (!seg || !player) return;
+    const t = +seg.dataset.start;
+    const go = () => { player.currentTime = t; player.play().catch(() => {}); };
+    player.readyState >= 1 ? go() : (player.preload = "auto", player.addEventListener("loadedmetadata", go, { once: true }), player.load());
+  });
+  if (player) player.addEventListener("timeupdate", () => {
+    const t = player.currentTime;
+    let cur = null;
+    for (const s of segs) { if (+s.dataset.start <= t) cur = s; else break; }
+    if (cur && +cur.dataset.end + 1 < t) cur = null;   // 兩段之間的空白
+    segs.forEach((s) => s.classList.toggle("now", s === cur));
+    if (cur && !player.paused) {
+      const top = cur.offsetTop - box.offsetTop;
+      if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTop = top - 40;
+    }
+  });
+  body.querySelector(".tr-search").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    segs.forEach((s) => {
+      const span = s.querySelector("span"), text = span.textContent;
+      const i = q ? text.toLowerCase().indexOf(q) : -1;
+      s.hidden = !!q && i < 0;
+      span.innerHTML = i < 0 ? esc(text)
+        : esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + q.length)) + "</mark>" + esc(text.slice(i + q.length));
+    });
+  });
+}
+
+$("meetings").addEventListener("toggle", (e) => {
+  const det = e.target; if (det.tagName !== "DETAILS") return;
+  if (det.open) { openDetails.add(det.dataset.id); loadDetail(det); } else openDetails.delete(det.dataset.id);
+}, true);
+
+$("meetings").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-act]"); if (!btn) return;
+  const id = btn.closest("li").dataset.id;
+  try {
+    if (btn.dataset.act === "rename") {
+      const current = btn.closest("li").querySelector(".m-title").textContent;
+      const title = prompt("輸入新的會議標題：", current);
+      if (title === null) return;
+      await api("PATCH", `/api/meetings/${encodeURIComponent(id)}`, { title });
+    } else if (btn.dataset.act === "delete") {
+      if (!confirm("刪除後錄音與紀錄都會消失，確定？")) return;
+      await api("DELETE", `/api/meetings/${encodeURIComponent(id)}`);
+    } else await api("POST", `/api/meetings/${encodeURIComponent(id)}/process`);
+  } catch (err) { alert(err.message); }
+  refreshMeetings(true);
+});
+
+let meetingSearchTimer = null;
+$("meeting-search").addEventListener("input", () => {
+  clearTimeout(meetingSearchTimer);
+  meetingSearchTimer = setTimeout(() => refreshMeetings(true), 180);
+});
+
+function addChatMessage(role, text, sources = []) {
+  const log = $("chat-log");
+  if (log.querySelector(".empty")) log.innerHTML = "";
+  const item = document.createElement("div");
+  item.className = "chat-message";
+  item.innerHTML = `<div class="role">${role === "user" ? "你" : "AI"}</div><div>${esc(text)}</div>`;
+  for (const source of sources) {
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "small chat-source";
+    button.textContent = `來源：${source.meeting_id}　${fmt(source.start)}　${source.text}`;
+    button.dataset.meetingId = source.meeting_id; button.dataset.start = source.start;
+    item.append(button);
+  }
+  log.append(item); log.scrollTop = log.scrollHeight;
+}
+
+$("chat-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const question = $("chat-question").value.trim(); if (!question) return;
+  $("chat-error").textContent = ""; $("chat-send").disabled = true;
+  addChatMessage("user", question); $("chat-question").value = "";
+  try {
+    const result = await api("POST", "/api/chat", { question, mode: $("chat-mode").value });
+    addChatMessage("assistant", result.answer, result.sources || []);
+  } catch (error) { $("chat-error").textContent = error.message; }
+  finally { $("chat-send").disabled = false; }
+});
+
+$("chat-log").addEventListener("click", async (e) => {
+  const source = e.target.closest(".chat-source"); if (!source) return;
+  const id = source.dataset.meetingId, start = Number(source.dataset.start) || 0;
+  $("meeting-search").value = "";
+  await refreshMeetings(true);
+  const item = [...$("meetings").querySelectorAll("li.meeting")].find((li) => li.dataset.id === id);
+  const details = item?.querySelector("details");
+  if (!details) return;
+  details.open = true; openDetails.add(id); await loadDetail(details);
+  details.scrollIntoView({ behavior: "smooth", block: "center" });
+  const body = details.querySelector(".detail-body"), box = body.querySelector(".transcript"), player = body.querySelector("audio");
+  const segment = [...(box?.querySelectorAll(".seg") || [])].reduce((best, row) =>
+    !best || Math.abs(Number(row.dataset.start) - start) < Math.abs(Number(best.dataset.start) - start) ? row : best, null);
+  if (box && segment) box.scrollTop = segment.offsetTop - box.offsetTop - 24;
+  if (player) {
+    const seek = () => { player.currentTime = start; player.play().catch(() => {}); };
+    if (player.readyState >= 1) seek();
+    else { player.preload = "auto"; player.addEventListener("loadedmetadata", seek, { once: true }); player.load(); }
+  }
+});
+
+// ---------- 網頁錄音：用瀏覽器的麥克風收音，轉成 16-bit PCM 每 0.25 秒傳給伺服器 ----------
+const webrec = (() => {
+  let stream = null, ctx = null, node = null, token = null, meetingId = null, wakeLock = null;
+  let ratio = 1, rest = new Float32Array(0), queue = [], queued = 0, sending = false, timer = null;
+  let rate = 16000;
+  const MAX_QUEUE_SEC = 120;   // 斷線時最多暫存 2 分鐘，再多就丟掉最舊的
+
+  const supported = () => !!(window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.AudioWorkletNode);
+
+  // AudioWorklet：在音訊執行緒收集樣本，累積 4096 個才傳給主執行緒
+  const WORKLET = `class Tap extends AudioWorkletProcessor {
+    constructor() { super(); this.buf = new Float32Array(4096); this.n = 0; }
+    process(inputs) {
+      const ch = inputs[0] && inputs[0][0];
+      if (ch) for (let i = 0; i < ch.length; i++) {
+        this.buf[this.n++] = ch[i];
+        if (this.n === this.buf.length) { this.port.postMessage(this.buf.slice(0)); this.n = 0; }
+      }
+      return true;
+    }
+  }
+  registerProcessor("tap", Tap);`;
+
+  // 降採樣到伺服器的取樣率（每個輸出樣本取對應區間的平均，順便濾掉高頻）
+  function convert(input) {
+    const buf = new Float32Array(rest.length + input.length);
+    buf.set(rest); buf.set(input, rest.length);
+    const n = Math.floor(buf.length / ratio), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * ratio), b = Math.max(a + 1, Math.floor((i + 1) * ratio));
+      let sum = 0; for (let j = a; j < b; j++) sum += buf[j];
+      const v = Math.max(-1, Math.min(1, sum / (b - a)));
+      out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    rest = buf.slice(Math.floor(n * ratio));
+    return out;
+  }
+
+  async function flush() {
+    if (sending || !queue.length || !token) return;
+    sending = true;
+    const chunks = queue; queue = []; queued = 0;
+    const pcm = new Int16Array(chunks.reduce((n, c) => n + c.length, 0));
+    let o = 0; for (const c of chunks) { pcm.set(c, o); o += c.length; }
+    try {
+      const res = await fetch(`/api/record/chunk?token=${encodeURIComponent(token)}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: pcm.buffer });
+      if (res.status === 409) release();              // 錄音已被停止（例如在其他裝置按了停止）
+      else if (!res.ok) throw new Error(res.status);
+    } catch {                                          // 斷線：放回佇列，下次再送
+      queue.unshift(pcm); queued += pcm.length;
+      while (queued > MAX_QUEUE_SEC * rate && queue.length > 1) queued -= queue.shift().length;
+    }
+    sending = false;
+  }
+
+  // 開啟麥克風（deviceId 空白 = 瀏覽器預設）
+  async function openMic(deviceId) {
+    if (!supported()) throw new Error("這個瀏覽器無法使用麥克風：網頁錄音需要 HTTPS 或 localhost");
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+        channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      throw new Error(e.name === "NotAllowedError" ? "瀏覽器沒有允許使用麥克風（請在網址列旁的權限設定開啟）"
+                      : e.name === "OverconstrainedError" ? "找不到選擇的麥克風（可能已拔除），請按「重新整理」再選一次"
+                      : e.name === "NotFoundError" ? "找不到麥克風" : `無法開啟麥克風：${e.message}`);
+    }
+  }
+
+  async function start(title) {
+    if (!supported()) throw new Error("這個瀏覽器無法使用麥克風：網頁錄音需要 HTTPS 或 localhost");
+    const s = await api("GET", "/api/status");
+    if (s.state !== "idle") throw new Error("已經有會議在錄音");
+    rate = s.sample_rate || 16000;
+    stream = await openMic(mics.selected());
+    try {
+      ctx = new AudioContext();
+      ratio = ctx.sampleRate / rate;
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+      const src = ctx.createMediaStreamSource(stream);
+      node = new AudioWorkletNode(ctx, "tap");
+      node.port.onmessage = (e) => { if (token) { const pcm = convert(e.data); queue.push(pcm); queued += pcm.length; } };
+      src.connect(node);   // 不接到喇叭，避免回音
+      const m = await api("POST", "/api/record/start", { title, source: "browser" });
+      token = m.browser_token; meetingId = m.id;
+      timer = setInterval(flush, 250);
+      try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}   // 手機：錄音時不要自動鎖螢幕
+    } catch (e) { release(); throw e; }
+  }
+
+  function release() {
+    const last = token;
+    if (timer) { clearInterval(timer); timer = null; }
+    if (last && queue.length) { flush(); }               // 盡量把最後一點送出去
+    token = null; meetingId = null; queue = []; queued = 0; rest = new Float32Array(0);
+    node?.disconnect(); node = null;
+    stream?.getTracks().forEach((t) => t.stop()); stream = null;
+    ctx?.close().catch(() => {}); ctx = null;
+    wakeLock?.release().catch(() => {}); wakeLock = null;
+  }
+
+  // 每秒的狀態更新：這個網頁開始的會議結束了，就釋放麥克風
+  function sync(s) {
+    if (token && (s.state === "idle" || !s.meeting || s.meeting.id !== meetingId)) release();
+  }
+
+  document.addEventListener("visibilitychange", async () => {
+    if (token && document.visibilityState === "visible" && !wakeLock) {
+      try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+    }
+  });
+  window.addEventListener("beforeunload", (e) => { if (token) { e.preventDefault(); e.returnValue = ""; } });
+
+  return { start, sync, supported, openMic, active: () => !!token };
+})();
+
+// ---------- 聲波圖：上半是目前 0.1 秒的波形，下半是最近 20 秒的音量歷史 ----------
+const wave = (() => {
+  const canvas = $("wave-canvas"), ctx = canvas.getContext("2d");
+  const HISTORY = 200;                 // 每 100ms 一格 → 20 秒
+  const history = new Array(HISTORY).fill(0);
+  let state = "idle", samples = [], timer = null, busy = false;
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function draw() {
+    const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const color = state === "recording" ? css("--rec") : css("--muted");
+    const top = h * 0.55, mid = top / 2;
+    // 目前波形
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+    // 自動增益：小聲說話也看得到波形（最多放大 8 倍）
+    const gain = Math.min(8, 0.9 / Math.max(1e-3, ...samples.map(Math.abs)));
+    if (samples.length > 1) samples.forEach((v, i) => {
+      const x = (i / (samples.length - 1)) * w, y = mid - v * gain * mid * 0.95;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }); else { ctx.moveTo(0, mid); ctx.lineTo(w, mid); }
+    ctx.stroke();
+    // 分隔線
+    ctx.strokeStyle = css("--line"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, top + .5); ctx.lineTo(w, top + .5); ctx.stroke();
+    // 音量歷史（上下對稱的長條，越右越新）
+    const bh = h - top, bmid = top + bh / 2, bw = w / HISTORY;
+    ctx.fillStyle = color;
+    history.forEach((v, i) => { const hh = Math.max(1, v * bh * 0.9); ctx.fillRect(i * bw, bmid - hh / 2, Math.max(1, bw - 1), hh); });
+  }
+
+  // dBFS（-60~0）轉成 0~1 的高度
+  const norm = (db) => Math.min(1, Math.max(0, (db + 60) / 60));
+
+  async function poll() {
+    if (busy) return; busy = true;
+    try {
+      const d = await api("GET", "/api/audio/live?seconds=0.1&points=240");
+      samples = d.wave;
+      const on = d.state === "recording" && d.wave.length;
+      history.push(on ? norm(d.peak_db) : 0); history.shift();
+      $("peak-db").textContent = on ? d.peak_db.toFixed(1) : "—";
+      $("rms-db").textContent = on ? d.rms_db.toFixed(1) : "—";
+      const meter = $("meter");
+      meter.firstElementChild.style.width = on ? `${norm(d.peak_db) * 100}%` : "0";
+      meter.className = "meter" + (on && d.peak_db > -1 ? " clip" : on && d.peak_db > -6 ? " hot" : "");
+      if (on && d.peak_db < -40) $("wave-label").textContent = "目前聲音（幾乎沒聲音，請檢查麥克風）";
+      else $("wave-label").textContent = on ? "目前聲音" : (state === "paused" ? "已暫停" : "待機（開始錄音後顯示）");
+      if (d.state !== state) setState(d.state);
+    } catch { /* 下次再試 */ }
+    busy = false; draw();
+  }
+
+  function setState(s) {
+    if (s === state && (s === "recording") === (timer !== null)) return;
+    state = s;
+    if (s === "recording" && !timer) { timer = setInterval(poll, 100); }
+    if (s !== "recording" && timer) { clearInterval(timer); timer = null; samples = []; poll(); }
+    draw();
+  }
+
+  window.addEventListener("resize", draw);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  draw();
+  return { setState };
+})();
+
+try { const saved = localStorage.getItem("mmt-source"); if (saved) $("source").value = saved; } catch {}
+updateSourceHint(); mics.load();
+refreshStatus(); refreshMeetings();
+setInterval(refreshStatus, 1000);
+// 有錄音正在播放時不重繪列表，免得播放被中斷
+setInterval(() => { if (![...document.querySelectorAll("audio")].some((a) => !a.paused)) refreshMeetings(); }, 5000);
+</script>
+</body>
+</html>

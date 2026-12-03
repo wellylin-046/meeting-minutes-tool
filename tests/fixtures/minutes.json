@@ -1,0 +1,12 @@
+{
+  "summary": "本次會議報告各模組進度：錄音模組已可用耳機麥克風錄音，Whisper base 模型在樹莓派上轉寫一分鐘約需四十秒。會中決定語音轉文字採用 base 模型、知識圖譜採用 LightRAG，並分配紀要提示詞、GraphRAG 範例與 AI 對話視窗等工作。",
+  "decisions": [
+    "語音轉文字先使用 Whisper base 模型（small 太慢）",
+    "知識圖譜採用 LightRAG"
+  ],
+  "action_items": [
+    {"owner": "小華", "task": "撰寫會議紀要的提示詞", "due": "2026-11-23"},
+    {"owner": "阿德", "task": "在筆電上跑通 LightRAG 範例", "due": null},
+    {"owner": "小美", "task": "完成網頁 AI 對話視窗第一版", "due": "2026-11-30"}
+  ]
+}
